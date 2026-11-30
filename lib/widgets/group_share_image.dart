@@ -273,8 +273,7 @@ class ShareSlot {
 
 /// 枚数ごとの置き場所。後ろほど上に重なる。
 ///
-/// 2・4・5・7 枚は Figma の数値。1・3・6・8〜10 枚はデザインがまだ無いので
-/// 仮の配置（11/13 時点）。デザインが来たら差し替える。
+/// 2〜10 枚は Figma の数値。1 枚はデザインがまだ無いので仮の配置。
 List<ShareSlot> shareSlotsFor(int n) {
   switch (n) {
     case <= 0:
@@ -287,10 +286,11 @@ List<ShareSlot> shareSlotsFor(int n) {
         ShareSlot(258.67, 369.31, 172.384, 5.18),
       ];
     case 3:
+      // Figma 6672:12225。
       return const [
-        ShareSlot(130, 345, 150, -6),
-        ShareSlot(272, 330, 150, 7),
-        ShareSlot(200, 505, 150, -3),
+        ShareSlot(131.27, 357.86, 149.371, -5.14),
+        ShareSlot(263.36, 327.85, 149.615, 8.85),
+        ShareSlot(193.15, 519.34, 142.421, -4.14),
       ];
     case 4:
       return const [
@@ -308,17 +308,63 @@ List<ShareSlot> shareSlotsFor(int n) {
         ShareSlot(236.42, 526.11, 125, 8.61),
       ];
     case 6:
-      // 7 枚から真ん中の 1 枚を抜いたもの。
-      return [
-        for (final (i, s) in _seven.indexed)
-          if (i != 1) s,
-      ];
+      return _six;
     case 7:
       return _seven;
+    case 8:
+      return _eight;
+    case 9:
+      return _nine;
     default:
-      return _rows(n);
+      return _ten;
   }
 }
+
+// 6・8・9・10 枚は Figma 6865:13150 / 13180 / 13212 / 13228。
+const List<ShareSlot> _six = [
+  ShareSlot(111.16, 329.82, 104.15, -5.14),
+  ShareSlot(281.25, 354.37, 102.681, 2.49),
+  ShareSlot(110.71, 475.63, 101.208, -2),
+  ShareSlot(196.94, 291.88, 96.838, -1.02),
+  ShareSlot(190.91, 514.96, 105.343, -5.18),
+  ShareSlot(284.57, 493.35, 106.255, 3.36),
+];
+
+const List<ShareSlot> _eight = [
+  ShareSlot(121.27, 300.54, 97.386, -5.14),
+  ShareSlot(191.49, 428.83, 97.019, 2),
+  ShareSlot(215.31, 273.35, 97.163, 2.49),
+  ShareSlot(94.68, 445.49, 97.385, -2),
+  ShareSlot(299.00, 275.39, 90.526, 8.78),
+  ShareSlot(293.19, 401.80, 97.877, 6.3),
+  ShareSlot(144.11, 557.33, 96.838, -10.35),
+  ShareSlot(252.33, 534.07, 97.998, 11.47),
+];
+
+const List<ShareSlot> _nine = [
+  ShareSlot(121.27, 300.54, 97.386, -5.14),
+  ShareSlot(191.49, 428.83, 97.019, 2),
+  ShareSlot(215.31, 273.35, 97.163, 2.49),
+  ShareSlot(94.68, 432.17, 97.385, -2),
+  ShareSlot(299.00, 282.39, 90.526, 8.78),
+  ShareSlot(276.19, 407.80, 97.877, 6.3),
+  ShareSlot(111.33, 554.57, 96.838, -9.04),
+  ShareSlot(210.69, 573.82, 93.879, 0.51),
+  ShareSlot(296.32, 542.42, 97.998, 7.06),
+];
+
+const List<ShareSlot> _ten = [
+  ShareSlot(81.68, 316.86, 97.243, -10.6),
+  ShareSlot(150.25, 276.54, 97.386, -5.14),
+  ShareSlot(191.49, 428.83, 97.019, 2),
+  ShareSlot(235.29, 277.35, 97.163, 2.49),
+  ShareSlot(94.68, 454.17, 97.385, -2),
+  ShareSlot(308.00, 283.39, 90.526, 8.78),
+  ShareSlot(282.19, 417.80, 97.877, 6.3),
+  ShareSlot(111.33, 573.57, 96.838, -9.04),
+  ShareSlot(210.69, 573.82, 93.879, 0.51),
+  ShareSlot(296.32, 542.42, 97.998, 7.06),
+];
 
 const List<ShareSlot> _seven = [
   ShareSlot(121.27, 300.54, 97.386, -5.14),
@@ -329,24 +375,3 @@ const List<ShareSlot> _seven = [
   ShareSlot(144.11, 557.33, 96.838, -10.35),
   ShareSlot(263.99, 524.07, 97.998, 11.47),
 ];
-
-/// 8〜10 枚の仮の配置。3 段に分け、少しずつ傾ける。
-List<ShareSlot> _rows(int n) {
-  final perRow = switch (n) {
-    8 => [3, 2, 3],
-    9 => [3, 3, 3],
-    _ => [4, 3, 3],
-  };
-  const tilts = [-5.0, 3.0, -8.0, 6.0, -3.0, 9.0, -6.0, 2.0, 7.0, -4.0];
-  const rowY = [290.0, 420.0, 550.0];
-  final slots = <ShareSlot>[];
-  for (var r = 0; r < perRow.length; r++) {
-    final k = perRow[r];
-    final spacing = k >= 4 ? 78.0 : 100.0;
-    for (var i = 0; i < k; i++) {
-      final x = 201 + (i - (k - 1) / 2) * spacing;
-      slots.add(ShareSlot(x, rowY[r], 88, tilts[slots.length % tilts.length]));
-    }
-  }
-  return slots;
-}

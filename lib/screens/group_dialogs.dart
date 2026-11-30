@@ -563,7 +563,12 @@ class _InviteCard extends StatelessWidget {
   const _InviteCard({required this.group, required this.code});
 
   String get _url => GroupService.inviteUrl(code);
-  String get _message => '15sのグループ「${group.name}」に参加しよう\n招待コード: $code\n$_url';
+
+  /// 送る文面。LINE はリンクを自分の中のブラウザで開き、そこではユニバーサル
+  /// リンクが効かない。openExternalBrowser=1 で LINE の外へ出すと、アプリが
+  /// 入っていれば直接アプリが開く（他のアプリでは無視されるので常に付ける）。
+  String get _message => '15sのグループ「${group.name}」に参加しよう\n'
+      '招待コード: $code\n$_url?openExternalBrowser=1';
 
   Future<void> _share() => Share.share(_message);
 

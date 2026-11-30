@@ -1,0 +1,12 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["XLSH9RURK4.com.fifteens.sns"],
+        "components": [
+          { "/": "/g/*", "comment": "グループの招待リンク" }
+        ]
+      }
+    ]
+  }
+}

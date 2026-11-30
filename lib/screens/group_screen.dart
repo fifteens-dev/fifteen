@@ -12,6 +12,7 @@ import 'package:provider/provider.dart';
 import '../constants/profile_fonts.dart';
 import '../models/group_model.dart';
 import '../services/group_playlist_service.dart';
+import 'group_music_memory_screen.dart';
 import 'group_playlist_screen.dart';
 import '../widgets/home/playlist_story_row.dart' show PlaylistRing;
 import '../models/post_model.dart';
@@ -263,8 +264,6 @@ class _GroupScreenState extends State<GroupScreen> {
     Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
-  void _comingSoon() => AppToast.show(context, '準備中です');
-
   void _openPlaylist(GroupPlaylistEntry entry) {
     if (_audioUsed) _audio.stop();
     GroupPlaylistScreen.open(
@@ -330,7 +329,16 @@ class _GroupScreenState extends State<GroupScreen> {
                           ((_playlist == null ? 125 : 112) - _designTopInset) *
                               scale),
                 ),
-                CupertinoSliverRefreshControl(onRefresh: _load),
+                CupertinoSliverRefreshControl(
+                  onRefresh: _load,
+                  // 地が黒いので、くるくるは白にする（ホームと同じ）。
+                  builder: (context, mode, pulled, trigger, extent) =>
+                      CupertinoTheme(
+                    data: const CupertinoThemeData(brightness: Brightness.dark),
+                    child: CupertinoSliverRefreshControl.buildRefreshIndicator(
+                        context, mode, pulled, trigger, extent),
+                  ),
+                ),
                 if (_playlist case final entry?)
                   SliverToBoxAdapter(
                     child: Padding(
@@ -534,7 +542,8 @@ class _GroupScreenState extends State<GroupScreen> {
                 top: 0,
                 child: GlassCircleButton(
                   size: 44,
-                  onTap: _comingSoon,
+                  onTap: () => GroupMusicMemoryScreen.push(context,
+                      group: _group, uid: _uid),
                   child: const Icon(CupertinoIcons.calendar,
                       color: Colors.white, size: 22),
                 ),

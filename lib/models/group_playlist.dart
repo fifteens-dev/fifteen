@@ -42,6 +42,26 @@ class GroupPlaylist {
   /// 「10/19-10/25」。
   String get rangeLabel => '${_md(weekKey)}-${_md(endKey)}';
 
+  /// 曲があった日の数（「6人 × 5日」の 5）。
+  int get postedDayCount => {for (final t in tracks) t.cycleKey}.length;
+
+  /// 全員が 7 日とも投稿した週（「全員揃った週」）。
+  bool get everyoneEveryDay {
+    if (memberCount <= 0) return false;
+    final usersByDay = <String, Set<String>>{};
+    for (final t in tracks) {
+      (usersByDay[t.cycleKey] ??= {}).add(t.userId);
+    }
+    return usersByDay.length >= 7 &&
+        usersByDay.values.every((u) => u.length >= memberCount);
+  }
+
+  /// 週がかかる月（'YYYY-MM'）。月をまたぐ週は両方の月に出す。
+  Set<String> get monthKeys => {
+        for (final k in [weekKey, endKey])
+          if (k.length >= 7) k.substring(0, 7),
+      };
+
   static String _md(String key) {
     final p = key.split('-');
     if (p.length != 3) return key;

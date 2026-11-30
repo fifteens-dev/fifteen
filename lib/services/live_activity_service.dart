@@ -416,13 +416,14 @@ class LiveActivityService {
     } catch (_) {}
 
     // 日ごとの代表（その日の最新）を選ぶ。
-    // サイクル開始以降の投稿は、暦日をまたいでいても「今日」に寄せる。
+    // 過去の日も 15s Day で振り分ける（昼の投稿は前日の枠）。
+    // サイクル開始以降の投稿は「今日」に寄せる。
     final anchorKey = _dayKey(anchor);
     final byDay = <String, PostModel>{};
     for (final p in posts) {
       if (p.isVibe) continue;
       final key =
-          p.createdAt.isBefore(cycleStart) ? _dayKey(p.createdAt) : anchorKey;
+          p.createdAt.isBefore(cycleStart) ? _dayKey(p.fifteenDay) : anchorKey;
       final ex = byDay[key];
       if (ex == null || p.createdAt.isAfter(ex.createdAt)) byDay[key] = p;
     }
@@ -440,6 +441,8 @@ class LiveActivityService {
           return _DayEntry(
             label: i == 0 ? '今日' : weekdays[day.weekday - 1],
             isToday: i == 0,
+            date: '${day.year}-${day.month.toString().padLeft(2, '0')}-'
+                '${day.day.toString().padLeft(2, '0')}',
             imageId: post?.postId,
             imageUrl: post?.track.albumImageUrl,
           );
@@ -474,6 +477,7 @@ class LiveActivityService {
       final entry = <String, dynamic>{
         'label': d.label,
         'isToday': d.isToday,
+        'date': d.date,
       };
       if ((d.imageId ?? '').isNotEmpty) {
         entry['imageId'] = d.imageId;
@@ -544,6 +548,9 @@ class _DayEntry {
   final String label;
   final bool isToday;
 
+  /// その枠の 15s Day（yyyy-MM-dd）。ウィジェットが日付で並べ直すのに使う。
+  final String date;
+
   /// 共有コンテナ上のファイル名の元。投稿の postId をそのまま使う。
   final String? imageId;
   final String? imageUrl;
@@ -551,6 +558,7 @@ class _DayEntry {
   const _DayEntry({
     required this.label,
     required this.isToday,
+    required this.date,
     this.imageId,
     this.imageUrl,
   });

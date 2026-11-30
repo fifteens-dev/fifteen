@@ -652,6 +652,19 @@ import ObjectiveC.runtime
     }
   }
 
+  /// ユニバーサルリンク（https://fifteens-39cfe.web.app/g/{code}）。
+  ///
+  /// アプリが入っていれば Web ページを挟まずにここへ届く（2026-12-01）。
+  /// 今の fifteenapp://group/{code} と同じ処理に流す。
+  /// 対象のパスは public/.well-known/apple-app-site-association で決めている。
+  func handleUniversalLink(_ url: URL) -> Bool {
+    guard url.host == "fifteens-39cfe.web.app" else { return false }
+    let segments = url.pathComponents.filter { $0 != "/" }
+    guard segments.count >= 2, segments[0] == "g",
+          let app = URL(string: "fifteenapp://group/\(segments[1])") else { return false }
+    return handleDeepLinkURL(app)
+  }
+
   func handleDeepLinkURL(_ url: URL) -> Bool {
     guard url.scheme == "fifteenapp" else { return false }
 
@@ -760,6 +773,23 @@ class SceneDelegate: FlutterSceneDelegate {
     for context in connectionOptions.urlContexts {
       if appDelegate?.handleDeepLinkURL(context.url) == true { break }
     }
+    // コールドスタート時のユニバーサルリンク（招待リンク）はこちらに届く。
+    for activity in connectionOptions.userActivities
+    where activity.activityType == NSUserActivityTypeBrowsingWeb {
+      if let url = activity.webpageURL,
+         appDelegate?.handleUniversalLink(url) == true { break }
+    }
+  }
+
+  /// 起動中に開かれたユニバーサルリンク。招待リンクでなければ Flutter
+  /// （プラグインへの転送）に任せる。
+  override func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+    if userActivity.activityType == NSUserActivityTypeBrowsingWeb,
+       let url = userActivity.webpageURL,
+       appDelegate?.handleUniversalLink(url) == true {
+      return
+    }
+    super.scene(scene, continue: userActivity)
   }
 
   override func sceneDidBecomeActive(_ scene: UIScene) {

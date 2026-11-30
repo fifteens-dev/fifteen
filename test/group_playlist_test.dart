@@ -1,5 +1,6 @@
 import 'package:fifteen/models/group_model.dart';
 import 'package:fifteen/models/group_playlist.dart';
+import 'package:fifteen/models/track_model.dart';
 import 'package:fifteen/services/group_playlist_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -37,5 +38,59 @@ void main() {
 
   test('期間の表記', () {
     expect(playlist.rangeLabel, '10/19-10/25');
+  });
+  GroupPlaylistTrack t(String user, String day) => GroupPlaylistTrack(
+        postId: '$user$day',
+        userId: user,
+        username: user,
+        userIconUrl: null,
+        cycleKey: day,
+        createdAt: DateTime(2026, 10, 26),
+        hasPhoto: false,
+        track: TrackModel(
+            trackId: 't', trackName: 'n', artistName: 'a', albumImageUrl: ''),
+      );
+  GroupPlaylist week(String start, String end, List<GroupPlaylistTrack> tracks,
+          {int members = 2}) =>
+      GroupPlaylist(
+        groupId: 'g',
+        weekKey: start,
+        endKey: end,
+        deliveredAt: DateTime(2026, 11, 2, 21),
+        memberCount: members,
+        dayCount: 7,
+        tracks: tracks,
+      );
+  const days = [
+    '2026-10-26',
+    '2026-10-27',
+    '2026-10-28',
+    '2026-10-29',
+    '2026-10-30',
+    '2026-10-31',
+    '2026-11-01',
+  ];
+
+  test('月をまたぐ週は両方の月に出す', () {
+    expect(week('2026-10-26', '2026-11-01', const []).monthKeys,
+        {'2026-10', '2026-11'});
+    expect(week('2026-11-09', '2026-11-15', const []).monthKeys, {'2026-11'});
+  });
+
+  test('曲があった日の数', () {
+    final p = week('2026-10-26', '2026-11-01',
+        [t('a', days[0]), t('b', days[0]), t('a', days[3])]);
+    expect(p.postedDayCount, 2);
+  });
+
+  test('全員が 7 日とも投稿した週だけ「全員揃った週」', () {
+    final all = [
+      for (final d in days) ...[t('a', d), t('b', d)]
+    ];
+    expect(week('2026-10-26', '2026-11-01', all).everyoneEveryDay, isTrue);
+    expect(week('2026-10-26', '2026-11-01', all.sublist(1)).everyoneEveryDay,
+        isFalse);
+    expect(week('2026-10-26', '2026-11-01', all, members: 3).everyoneEveryDay,
+        isFalse);
   });
 }

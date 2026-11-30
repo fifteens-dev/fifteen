@@ -373,7 +373,10 @@ class _GroupSettingsSheetState extends State<GroupSettingsSheet> {
         Positioned(
           left: 21,
           top: 26,
+          // シートは FittedBox で縮めて描くので、ネイティブのガラスを置くと
+          // まわりが黒く抜ける（12/01 の黒い幕）。ここでは使わない。
           child: GlassCircleButton(
+            native: false,
             size: 44,
             onTap: () => Navigator.of(context).pop(),
             child: SvgPicture.asset('assets/home_v2/close.svg',
@@ -619,6 +622,7 @@ class _GroupSettingsSheetState extends State<GroupSettingsSheet> {
                   top: 10,
                   child: IgnorePointer(
                     child: GlassCircleButton(
+                      native: false,
                       size: 35,
                       onTap: () {},
                       child: SvgPicture.asset('assets/home_v2/plus.svg',

@@ -11,7 +11,8 @@ import WidgetKit
 struct MusicMemoryLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: MusicMemoryActivityAttributes.self) { context in
-            MusicMemoryLockScreenView(state: context.state)
+            MusicMemoryLockScreenView(state: context.state,
+                                      cycleStart: context.attributes.cycleStart)
                 .widgetURL(URL(string: MMLink.compose))
                 .activityBackgroundTint(MMColor.background)
                 .activitySystemActionForegroundColor(.white)
@@ -56,11 +57,15 @@ private enum MMLayout {
 @available(iOS 16.1, *)
 struct MusicMemoryLockScreenView: View {
     let state: MusicMemoryActivityAttributes.ContentState
+    /// このアクティビティの回の 21:00。ストリップの「今日」をこの日に合わせる。
+    let cycleStart: Date
 
     /// ストリップは push では変わらないので、共有コンテナから描画のたびに読む。
     /// （ウィジェットのプロセスからは書き込みが通らないため、ここでの記録は残せない。
     ///   調査はアプリ側のログで行う。詳細は MusicMemoryShared のコメント参照）
-    private var days: [MusicMemoryDay] { MusicMemoryShared.readDays() }
+    private var days: [MusicMemoryDay] {
+        MusicMemoryDay.aligned(MusicMemoryShared.readDays(), to: cycleStart)
+    }
 
     private var phase: MusicMemoryPhase { state.resolvedPhase }
 

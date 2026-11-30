@@ -309,6 +309,8 @@ class _MusicMemoryModalState extends State<MusicMemoryModal> {
       _tracks = ordered;
       _loading = false;
     });
+    // 21:00 の通知の「今日のN曲」に使う。
+    unawaited(_music.reportHistoryTrackCount(ordered.length));
 
     // 先頭のアート復元は表示後に。取れたらその 1 枚だけ差し替える。
     if (frontNeedingArt != null) {

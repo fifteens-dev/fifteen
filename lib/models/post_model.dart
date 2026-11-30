@@ -92,6 +92,14 @@ class PostModel {
   /// タイムライン表示・Late 判定の基準。Music Memory 投稿以外は null。
   final DateTime? cycleStart;
 
+  /// この投稿が属する 15s Day の日付（0:00）。21:00 の通知からがその日で、
+  /// 翌日 20:59 までの投稿は前日になる。[cycleStart] があればその日、
+  /// 無い古い投稿は 21 時間戻した日にする。
+  DateTime get fifteenDay {
+    final d = cycleStart ?? createdAt.subtract(const Duration(hours: 21));
+    return DateTime(d.year, d.month, d.day);
+  }
+
   /// このサイクルの締切（翌1:00）を過ぎて投稿された「Late 投稿」か。
   final bool isLate;
   final String? emotionTag; // 感情タグ（例: "嬉しい", "悲しい", "楽しい"）

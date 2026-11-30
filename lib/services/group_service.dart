@@ -341,6 +341,39 @@ class GroupService {
   ///
   /// タイムラインに載らない投稿（ダミー / Vibe）は数えない。同じ人が
   /// 複数あれば新しい方を出し、並び順は最初に投稿した時刻で決める。
+  /// グループに載った投稿すべて（Music Memory のカレンダー用、古い順）。
+  ///
+  /// 今のメンバーの、グループができた日からの投稿のうち、このグループに
+  /// 載せたもの。抜けた人の投稿は読めないので入らない。
+  Future<List<PostModel>> loadGroupPosts(GroupModel group) async {
+    final c = group.createdAt;
+    final since = DateTime(c.year, c.month, c.day);
+    final out = <PostModel>[];
+    final uids = group.memberIds;
+    for (var i = 0; i < uids.length; i += 30) {
+      final chunk = uids.skip(i).take(30).toList();
+      try {
+        final snap = await _firestore
+            .collection(_postsCollection)
+            .where('userId', whereIn: chunk)
+            .where('createdAt', isGreaterThan: Timestamp.fromDate(since))
+            .get();
+        for (final d in snap.docs) {
+          final data = d.data();
+          if (data['isDummyPost'] == true || data['isVibe'] == true) continue;
+          final post = PostModel.fromFirestore(d);
+          if (post.isInGroup(group.groupId)) out.add(post);
+        }
+      } catch (e) {
+        if (kDebugMode) {
+          AppLog.debug('GroupService.loadGroupPosts chunk failed: $e');
+        }
+      }
+    }
+    out.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return out;
+  }
+
   Future<GroupCycleStatus> loadCycleStatus(GroupModel group) async {
     final cutoff = MusicMemoryCycleService().currentCycleStart;
     final posts = <String, PostModel>{};

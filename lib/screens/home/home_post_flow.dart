@@ -167,9 +167,7 @@ extension HomePostFlow on _HomeScreenState {
   /// 通知（21:00）以降まだ投稿していないユーザーは、アプリを開いた時点で
   /// 投稿フローを開く。
   ///
-  /// 締切（翌 01:00）を過ぎたら促さない。1 サイクルにつき 1 回だけで、
-  /// 閉じたあとに何度も開き直すことはない（記録は端末に残す）。
-  /// 締切前で未投稿なら投稿フローを開く。
+  /// 開くのは 21:00〜翌 4:00 の間だけ。投稿を済ませれば出なくなる。
   /// 戻り値は「この呼び出しで投稿フローを開いたか」。開いたときに
   /// 別の全画面表示を重ねないよう、呼び出し側が見る。
   Future<bool> _maybeOpenPostFlowForCycle() async {
@@ -190,8 +188,10 @@ extension HomePostFlow on _HomeScreenState {
 
       final now = DateTime.now();
       if (now.isBefore(cycleStart)) return false; // まだ通知前
-      final deadline = MusicMemoryCycleService.postDeadlineFor(cycleStart);
-      if (!now.isBefore(deadline)) return false; // 締切超過
+      // 自動で開くのは 21:00〜翌 4:00 だけ（2026-12-01 本人指定）。
+      // 投稿自体は翌 20:59 までできるが、昼間に開くたびに出すとうるさい。
+      final autoOpenUntil = MusicMemoryCycleService.photoDeadlineFor(cycleStart);
+      if (!now.isBefore(autoOpenUntil)) return false;
 
       // まだ投稿していなければ開く。
       //

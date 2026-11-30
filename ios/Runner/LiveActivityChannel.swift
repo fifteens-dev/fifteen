@@ -266,7 +266,8 @@ final class LiveActivityChannel: NSObject {
             } else {
                 MMLog.log("syncDays", "\(label): 投稿なし")
             }
-            days.append(MusicMemoryDay(label: label, imageFile: file, isToday: isToday))
+            days.append(MusicMemoryDay(label: label, imageFile: file, isToday: isToday,
+                                       date: entry["date"] as? String))
         }
 
         MusicMemoryShared.writeDays(days)

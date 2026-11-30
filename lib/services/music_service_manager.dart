@@ -126,6 +126,31 @@ class MusicServiceManager {
     } catch (_) {}
   }
 
+  /// 端末に覚えておく「最後に送った曲数」。値は 'uid:曲数'。
+  static const String _historyCountKey = 'history_track_count_sent';
+
+  /// 曲選びに並んだ曲数を `users/{uid}.historyTrackCount` に残す（上限 15）。
+  ///
+  /// 21:00 の通知の「今日の15曲が届きました」の数に使う。サーバーは端末の
+  /// 再生履歴を読めないので、最後に曲選びを開いたときの数で代わりにする。
+  /// Apple Music のときだけ（Spotify は通知の文言が曲数を言わない）。
+  /// 前回と同じ数なら書かない。失敗は無視する。
+  Future<void> reportHistoryTrackCount(int count) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    if (await getSelectedService() != MusicServiceType.appleMusic) return;
+    final n = min(count, 15);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getString(_historyCountKey) == '$uid:$n') return;
+      await FirebaseFirestore.instance.collection('users').doc(uid).set({
+        'historyTrackCount': n,
+        'historyTrackCountAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      await prefs.setString(_historyCountKey, '$uid:$n');
+    } catch (_) {}
+  }
+
   /// 選択されているサービスでログイン
   Future<bool> login() async {
     final service = await getSelectedService();

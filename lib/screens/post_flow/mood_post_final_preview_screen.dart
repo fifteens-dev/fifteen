@@ -627,7 +627,7 @@ class _MoodPostFinalPreviewScreenState extends State<MoodPostFinalPreviewScreen>
       hideAudienceBadge: true,
       preExtractedGradientStart: _gradientStart,
       preExtractedGradientEnd: _gradientEnd,
-      // 締切（翌日 20:59）までなら写真を選べる。投稿が終わってから紐づける。
+      // 写真の締切（翌 4:00）までなら写真を選べる。投稿が終わってから紐づける。
       onAddPhoto: (_canAddPhoto && !_isPosting) ? _pickPhoto : null,
       addPhotoLabel: _pendingPhoto != null ? '写真を変更する' : null,
     );

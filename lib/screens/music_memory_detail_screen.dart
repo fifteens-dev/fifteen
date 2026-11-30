@@ -154,7 +154,7 @@ class _MusicMemoryDetailScreenState extends State<MusicMemoryDetailScreen> {
     final hit = [
       for (final p in _days)
         if (photos.containsKey(p.postId))
-          '${p.createdAt.month}/${p.createdAt.day}',
+          '${p.fifteenDay.month}/${p.fifteenDay.day}',
     ];
     await PostPhotoService.instance.log(
         'カレンダー: ${_days.length} 日中 ${photos.length} 日に写真'
@@ -214,11 +214,11 @@ class _MusicMemoryDetailScreenState extends State<MusicMemoryDetailScreen> {
       if (!mounted) return;
 
       final existingDays = <String>{
-        for (final p in _days) _dayKey(p.createdAt),
+        for (final p in _days) _dayKey(p.fifteenDay),
       };
       final repByDay = <String, PostModel>{};
       for (final p in fetched.where((p) => !p.isVibe)) {
-        final key = _dayKey(p.createdAt);
+        final key = _dayKey(p.fifteenDay);
         if (existingDays.contains(key)) continue;
         final ex = repByDay[key];
         if (ex == null || p.createdAt.isAfter(ex.createdAt)) repByDay[key] = p;
@@ -481,7 +481,7 @@ class _MusicMemoryDetailScreenState extends State<MusicMemoryDetailScreen> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                _dateLabel(current.createdAt),
+                _dateLabel(current.fifteenDay),
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 20,

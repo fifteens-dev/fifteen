@@ -60,6 +60,21 @@ class GroupPlaylistService {
         if (kDebugMode) AppLog.debug('GroupPlaylistService.watchLatest: $e');
       });
 
+  /// グループのプレイリストすべて（新しい週から）。Music Memory の一覧用。
+  Future<List<GroupPlaylist>> listAll(String groupId) async {
+    try {
+      final snap = await _playlists(groupId)
+          .orderBy('weekKey', descending: true)
+          .get();
+      return [
+        for (final d in snap.docs) GroupPlaylist.fromFirestore(groupId, d),
+      ];
+    } catch (e) {
+      if (kDebugMode) AppLog.debug('GroupPlaylistService.listAll: $e');
+      return const [];
+    }
+  }
+
   /// 自分がそのプレイリストを見た時刻（まだなら null）。
   Stream<DateTime?> watchViewedAt(String groupId, String weekKey, String uid) =>
       _playlists(groupId)

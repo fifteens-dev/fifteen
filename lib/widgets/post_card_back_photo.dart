@@ -129,6 +129,7 @@ class PostCardBackPhoto extends StatelessWidget {
                   fontSize: 32 * _s,
                   height: 1.0,
                   fontWeight: FontWeight.w500, // Figma: SF Pro Medium (510)
+                  fontVariations: const [FontVariation('wght', 510)],
                   fontFamily: _font,
                 ),
               ),
@@ -160,6 +161,8 @@ class PostCardBackPhoto extends StatelessWidget {
               fontSize: 70 * _s,
               height: 1.0,
               fontWeight: FontWeight.w500, // Figma: SF Pro Medium (510)
+              // SFPro は可変フォントで fontWeight では太くならない。wght を直接渡す。
+              fontVariations: const [FontVariation('wght', 510)],
               fontFamily: _font,
             ),
           ),

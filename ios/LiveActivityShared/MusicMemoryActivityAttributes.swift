@@ -90,11 +90,41 @@ public struct MusicMemoryDay: Codable, Hashable {
     public var imageFile: String?
     /// 今日の枠か（枠線・プレースホルダ表示の分岐に使う）。
     public var isToday: Bool
+    /// その枠の 15s Day（"yyyy-MM-dd"）。古いアプリが書いたものには無い。
+    public var date: String?
 
-    public init(label: String, imageFile: String?, isToday: Bool) {
+    public init(label: String, imageFile: String?, isToday: Bool, date: String? = nil) {
         self.label = label
         self.imageFile = imageFile
         self.isToday = isToday
+        self.date = date
+    }
+
+    /// 保存してある枠を、[cycleStart] の日を「今日」とする 5 枠に並べ直す。
+    ///
+    /// 21:00 に push で Live Activity が始まると、アプリはまだ新しい枠を
+    /// 書けていない。そのままだと昨日の投稿が「今日」に出るので、日付で
+    /// 合わせ直す（昨日の「今日」は曜日の枠へ移り、今日の枠は空になる）。
+    /// 日付を持たない古いデータはそのまま返す。
+    public static func aligned(_ days: [MusicMemoryDay], to cycleStart: Date) -> [MusicMemoryDay] {
+        guard days.contains(where: { $0.date != nil }) else { return days }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Tokyo") ?? .current
+        let f = DateFormatter()
+        f.calendar = cal
+        f.timeZone = cal.timeZone
+        f.dateFormat = "yyyy-MM-dd"
+        let anchor = cal.startOfDay(for: cycleStart)
+        let byDate = Dictionary(days.compactMap { d in d.date.map { ($0, d) } },
+                                uniquingKeysWith: { a, _ in a })
+        let weekdays = ["日", "月", "火", "水", "木", "金", "土"]
+        return (0...4).reversed().compactMap { i in
+            guard let day = cal.date(byAdding: .day, value: -i, to: anchor) else { return nil }
+            let key = f.string(from: day)
+            let label = i == 0 ? "今日" : weekdays[cal.component(.weekday, from: day) - 1]
+            return MusicMemoryDay(label: label, imageFile: byDate[key]?.imageFile,
+                                  isToday: i == 0, date: key)
+        }
     }
 
     /// 保存ファイル名に使う識別子（拡張子は落とす）。

@@ -10,6 +10,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../../constants/profile_fonts.dart';
 import '../../models/group_model.dart';
 import '../../models/post_model.dart';
+import '../common/liquid_glass.dart';
 import '../../models/track_model.dart';
 import '../../screens/group_playlist_screen.dart';
 import '../../services/group_playlist_service.dart';
@@ -213,6 +214,8 @@ class _GroupHomeViewState extends State<GroupHomeView> {
   /// 引っ張って更新。購読を張り直し、各グループの状況を読み直す。
   /// 読み終わるまでくるくるを出しておく（すぐ戻すと更新したか分からない）。
   Future<void> _refresh() async {
+    // 覚えている結果を捨てないと、_statusOf が前の結果を返して読み直さない。
+    _statusFutures.clear();
     setState(_subscribe);
     final groups = _lastGroups;
     await Future.wait([
@@ -263,7 +266,7 @@ class _GroupHomeViewState extends State<GroupHomeView> {
                   for (final g in groups) ...g.memberIds,
                 }..remove(widget.uid);
                 _lastGroups = groups;
-              if (widget.debugGroups == null) _playlists.update(groups);
+                if (widget.debugGroups == null) _playlists.update(groups);
 
                 return Stack(
                   children: [
@@ -356,7 +359,7 @@ class _GroupHomeViewState extends State<GroupHomeView> {
                         ),
                       ],
                     ),
-                    _bottomButtons(scale, media.padding.bottom),
+                    _bottomButtons(scale, media.padding.bottom, myPost),
                   ],
                 );
               },
@@ -624,17 +627,6 @@ class _GroupHomeViewState extends State<GroupHomeView> {
                   ],
                 ),
               ),
-              // 写真がまだ無ければ、見出しの行の右端に「写真を追加」。
-              // デザインは無いので小さく置く（2026-11-17）。
-              if (widget.onAddPhoto != null)
-                Positioned(
-                  right: 6,
-                  top: 4,
-                  child: _AddPhotoButton(
-                    postId: post.postId,
-                    onTap: () => widget.onAddPhoto!(post.postId),
-                  ),
-                ),
               // リアクションは右寄せで、左から多い順（Figma は 28 間隔、右端 358）。
               // 5 つのときは「Music Memoryを見る ›」に重ならないよう詰める。
               for (var i = 0; i < emojis.length; i++)
@@ -776,8 +768,7 @@ class _GroupHomeViewState extends State<GroupHomeView> {
                     Positioned(
                       left: 294 - 25.5 * (shown.length - 1 - i),
                       top: 21,
-                      child: _jacket(shown[i].track.albumImageUrl,
-                          blur: blur),
+                      child: _jacket(shown[i].track.albumImageUrl, blur: blur),
                     ),
                   const Positioned(left: 343, top: 33, child: _RowChevron()),
                 ],
@@ -830,7 +821,8 @@ class _GroupHomeViewState extends State<GroupHomeView> {
       widget.debugGroups != null ? child : NotificationBadge(child: child);
 
   /// 左下：通知 (36,785)、右下：グループ作成 (316,785)。50 角。
-  Widget _bottomButtons(double scale, double bottomInset) {
+  /// 投稿後で写真がまだ無ければ、間に「写真を追加」(121,785)。
+  Widget _bottomButtons(double scale, double bottomInset, PostModel? myPost) {
     // Figma は下端から 39（874 - 835）。ホームインジケータの分は Figma に含まれている。
     final bottom = math.max(39 * scale, bottomInset + 5);
     return Positioned(
@@ -848,6 +840,12 @@ class _GroupHomeViewState extends State<GroupHomeView> {
                   color: Colors.white, size: 26 * scale),
             ),
           ),
+          if (myPost != null && widget.onAddPhoto != null)
+            _AddPhotoButton(
+              postId: myPost.postId,
+              scale: scale,
+              onTap: () => widget.onAddPhoto!(myPost.postId),
+            ),
           GlassCircleButton(
             size: 50 * scale,
             onTap: widget.onCreateGroup,
@@ -861,11 +859,14 @@ class _GroupHomeViewState extends State<GroupHomeView> {
 }
 
 /// 行の右端の「›」。Figma は 9.9 の線 2 本を ±45° に回したもの（7 角の箱）。
-/// 投稿後のカードの「写真を追加」。写真が付いている・締切を過ぎたら出さない。
+/// 投稿後のホームの下の「写真を追加　4:00まで」（Figma 6764:12746、160×50）。
+/// 写真が付いている・締切（28:00）を過ぎたら出さない。
 class _AddPhotoButton extends StatefulWidget {
   final String postId;
+  final double scale;
   final VoidCallback onTap;
-  const _AddPhotoButton({required this.postId, required this.onTap});
+  const _AddPhotoButton(
+      {required this.postId, required this.scale, required this.onTap});
 
   @override
   State<_AddPhotoButton> createState() => _AddPhotoButtonState();
@@ -917,18 +918,43 @@ class _AddPhotoButtonState extends State<_AddPhotoButton> {
   @override
   Widget build(BuildContext context) {
     if (_hasPhoto != false) return const SizedBox.shrink();
+    final s = widget.scale;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: widget.onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Row(
-          children: [
-            const Icon(CupertinoIcons.camera,
-                size: 13, color: Color(0xFFD9D3DD)),
-            const SizedBox(width: 4),
-            Text('写真を追加', style: _rounded(12, const Color(0xFFD9D3DD), 600)),
-          ],
+      child: SizedBox(
+        width: 160 * s,
+        height: 50 * s,
+        child: LiquidGlass(
+          radius: 25 * s,
+          child: Stack(
+            children: [
+              Positioned(
+                left: 12 * s,
+                top: 14 * s,
+                child: SvgPicture.asset('assets/home_v2/camera.svg',
+                    width: 23 * s, height: 23 * s),
+              ),
+              // Figma はここだけ SF Pro（Rounded ではない）＝ iOS のシステムフォント。
+              Positioned(
+                left: 41 * s,
+                top: 17 * s,
+                child: Text('写真を追加',
+                    style: TextStyle(
+                        fontSize: 13 * s,
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        height: 1.2)),
+              ),
+              Positioned(
+                left: 112 * s,
+                top: 19 * s,
+                child: Text('4:00まで',
+                    style: TextStyle(
+                        fontSize: 10 * s, color: Colors.white, height: 1.2)),
+              ),
+            ],
+          ),
         ),
       ),
     );

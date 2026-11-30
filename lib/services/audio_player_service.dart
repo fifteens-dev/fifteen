@@ -147,7 +147,16 @@ class AudioPlayerService {
 
       // 新しいURLをセット
       if (kDebugMode) AppLog.debug('📥 Loading audio from URL...');
-      await _player.setUrl(url);
+      try {
+        await _player.setUrl(url);
+      } on PlatformException catch (e) {
+        if (!_isOrphanedPlayerError(e)) rethrow;
+        // 読み込みが途中で打ち切られると、ネイティブ側に同じ ID のプレイヤーが
+        // 残り、以後この AudioPlayer の setUrl が毎回失敗する。作り直して 1 回だけ再試行。
+        if (kDebugMode) AppLog.debug('♻️ Orphaned native player, recreating');
+        _resetMainPlayer();
+        await _player.setUrl(url);
+      }
 
       // ループモードはoff（手動でループを制御）
       await _player.setLoopMode(LoopMode.off);
@@ -265,6 +274,23 @@ class AudioPlayerService {
     // 新しいプレイヤーでループ監視を再構築
     _startLoopMonitor();
     return true;
+  }
+
+  /// just_audio の「Platform player already exists」。setUrl が別の再生に
+  /// 打ち切られたとき、ネイティブ側のプレイヤーだけが残って起きる。
+  bool _isOrphanedPlayerError(PlatformException e) =>
+      e.message?.contains('already exists') ?? false;
+
+  /// メインプレイヤーを捨てて、次の [_player] で新しい ID のものを作らせる。
+  /// 古いものの dispose でネイティブ側に残ったプレイヤーも片付く。
+  void _resetMainPlayer() {
+    _positionSubscription?.cancel();
+    _positionSubscription = null;
+    _stateSubscription?.cancel();
+    _stateSubscription = null;
+    final old = _audioPlayer;
+    _audioPlayer = null;
+    if (old != null) unawaited(_disposeIsolatedPlayer(old));
   }
 
   Future<void> _disposeIsolatedPlayer(AudioPlayer p) async {

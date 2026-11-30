@@ -216,7 +216,7 @@ extension HomeBuild on _HomeScreenState {
           : null,
       isSaved: savedItems.isPostOrTrackSaved(post),
       backSideEnabled: true,
-      // 写真は自分の投稿に、翌日 20:59 まで、まだ無いときだけ足せる。
+      // 写真は自分の投稿に、28:00 まで、まだ無いときだけ足せる。
       onAddPhoto: (post.userId == currentUserId &&
               _canAddPhoto &&
               !_postsWithPhoto.contains(post.postId))

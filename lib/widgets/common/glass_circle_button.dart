@@ -9,11 +9,17 @@ class GlassCircleButton extends StatelessWidget {
   final VoidCallback onTap;
   final Widget child;
 
+  /// false なら iOS のガラスを使わず半透明の丸で描く（[LiquidGlass.native]）。
+  /// 縮めて描く画面（FittedBox の中など）でネイティブのビューを置くと、
+  /// まわりが黒く抜けることがある。
+  final bool native;
+
   const GlassCircleButton({
     super.key,
     required this.size,
     required this.onTap,
     required this.child,
+    this.native = true,
   });
 
   @override
@@ -22,6 +28,7 @@ class GlassCircleButton extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: LiquidGlass(
+        native: native,
         child: SizedBox(
           width: size,
           height: size,

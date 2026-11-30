@@ -162,9 +162,51 @@ const MM_STATE_REF_PATH = 'music_memory_state/current';
 const MM_CYCLES_COLLECTION = 'music_memory_cycles';
 /** 通知の発火時刻（JST）。以前は 19:00〜23:30 のランダムだったが 21:00 固定にした。 */
 const MM_FIRE_MIN = 21 * 60;              // 21:00
-const MM_NOTIF_TITLE = '🎵 Music Memoryの時間です。';
-// 投稿は翌日 20:59 まで（2026-11-02〜）。
-const MM_NOTIF_BODY = '明日の20:59までに投稿しましょう。';
+// 文言は「今日のN曲が届く」（2026-11-26〜）。N はアプリが曲選びで最後に
+// 並べた曲数（users.historyTrackCount、上限 15）。記録が無い人と Spotify は
+// 曲数を言わない。月曜は先週のプレイリストが届く人だけ月曜の文言にする。
+const MM_NOTIF_BODY = '1曲を選ぶと、みんなの曲が見られます';
+const MM_NOTIF_BODY_MONDAY = '1曲を選ぶと、みんなの投稿がみられます。';
+
+/** その人に送る 21:00 の通知の { title, body }。 */
+function mmNotifFor(user, gotPlaylist) {
+  const n = user.musicService === 'spotify'
+    ? 0
+    : Math.min(Math.floor(Number(user.historyTrackCount) || 0), 15);
+  if (n <= 0) return { title: '🎵今日の1曲を選ぶ時間です。', body: MM_NOTIF_BODY };
+  if (gotPlaylist) {
+    return { title: `🎵今日の${n}曲と、先週のプレイリストが届きました。`, body: MM_NOTIF_BODY_MONDAY };
+  }
+  return { title: `🎵今日の${n}曲が届きました。`, body: MM_NOTIF_BODY };
+}
+
+/**
+ * 今夜、先週のプレイリストが届く人（月曜だけ使う）。
+ * weeklyGroupPlaylists と同じく、[weekStart, weekEnd) にそのグループへ
+ * 載った投稿が 1 つでもあるグループのメンバー。
+ */
+async function usersWithWeeklyPlaylist(db, weekStart, weekEnd) {
+  const postsSnap = await db.collection('posts')
+    .where('createdAt', '>=', admin.firestore.Timestamp.fromDate(weekStart))
+    .where('createdAt', '<', admin.firestore.Timestamp.fromDate(weekEnd))
+    .get();
+  const postsByUser = new Map();
+  for (const doc of postsSnap.docs) {
+    const p = doc.data();
+    if (!p.userId || p.isVibe === true || p.isDummyPost === true) continue;
+    if (!postsByUser.has(p.userId)) postsByUser.set(p.userId, []);
+    postsByUser.get(p.userId).push(p);
+  }
+  const result = new Set();
+  const groupsSnap = await db.collection('groups').get();
+  for (const g of groupsSnap.docs) {
+    const members = g.data().memberIds || [];
+    const hasPost = members.some((uid) =>
+      (postsByUser.get(uid) || []).some((p) => postIsInGroup(p, g.id)));
+    if (hasPost) members.forEach((uid) => result.add(uid));
+  }
+  return result;
+}
 
 exports.musicMemoryDailyNotification = onSchedule(
   { schedule: '*/5 * * * *', timeZone: 'Asia/Tokyo', timeoutSeconds: 300 },
@@ -220,6 +262,22 @@ exports.musicMemoryDailyNotification = onSchedule(
         .filter((d) => d.data().notifVibeEnabled !== false)
         .map((d) => d.id);
 
+      // 月曜は先週のプレイリストが届く人を先に調べる（失敗したら普段の文言）。
+      let playlistUsers = new Set();
+      if (jst.getUTCDay() === 1) {
+        try {
+          const weekKey = addDaysToKey(dateKey, -7);
+          const startSnap = await db.collection(MM_CYCLES_COLLECTION).doc(weekKey).get();
+          const weekStart = startSnap.data()?.notifiedAt?.toDate?.() || jstNineFor(weekKey);
+          playlistUsers = await usersWithWeeklyPlaylist(db, weekStart, now);
+        } catch (e) {
+          console.error('usersWithWeeklyPlaylist error:', e);
+        }
+      }
+      const messageByUid = new Map(
+        usersSnapshot.docs.map((d) => [d.id, mmNotifFor(d.data(), playlistUsers.has(d.id))])
+      );
+
       // アプリ内通知（一覧表示用）をバッチ作成。
       const batchSize = 500;
       let batch = db.batch();
@@ -232,8 +290,7 @@ exports.musicMemoryDailyNotification = onSchedule(
           recipientId: uid,
           senderId: 'system',
           senderUsername: '15s',
-          title: MM_NOTIF_TITLE,
-          body: MM_NOTIF_BODY,
+          ...messageByUid.get(uid),
           isRead: false,
           createdAt: admin.firestore.FieldValue.serverTimestamp(),
           readAt: null,
@@ -265,19 +322,32 @@ exports.musicMemoryDailyNotification = onSchedule(
           )
           .map((d) => ({ uid: d.id, token: d.data().liveActivityPushToStartToken }));
         const laResult = await startLiveActivitiesForCycle(
-          db, laTargets, notifiedAtForPush
+          db, laTargets, notifiedAtForPush, messageByUid
         );
         liveActivityDelivered = laResult.deliveredTo;
       } catch (e) {
         console.error('startLiveActivitiesForCycle error:', e);
       }
 
+      // 文言は人ごとに違うので、同じ文言の人をまとめて送る（種類は十数通り）。
       const fcmTargets = targetUserIds.filter((uid) => !liveActivityDelivered.has(uid));
-      const res = await broadcastPush(db, fcmTargets, {
-        title: MM_NOTIF_TITLE,
-        body: MM_NOTIF_BODY,
-        data: { notificationType: 'music_memory', click_action: 'FLUTTER_NOTIFICATION_CLICK' },
-      });
+      const uidsByMessage = new Map();
+      for (const uid of fcmTargets) {
+        const m = messageByUid.get(uid);
+        const key = `${m.title}\n${m.body}`;
+        if (!uidsByMessage.has(key)) uidsByMessage.set(key, { m, uids: [] });
+        uidsByMessage.get(key).uids.push(uid);
+      }
+      const res = { success: 0, failure: 0 };
+      for (const { m, uids } of uidsByMessage.values()) {
+        const r = await broadcastPush(db, uids, {
+          title: m.title,
+          body: m.body,
+          data: { notificationType: 'music_memory', click_action: 'FLUTTER_NOTIFICATION_CLICK' },
+        });
+        res.success += r.success;
+        res.failure += r.failure;
+      }
       console.log(
         `musicMemoryDailyNotification fired for ${dateKey}: users=${targetUserIds.length}, ` +
         `liveActivity=${liveActivityDelivered.size}, fcm targets=${fcmTargets.length} ` +
@@ -317,8 +387,8 @@ const PHOTO_REMINDER_FIRST_HOUR = 21;
 /** この時刻（JST）以降の投稿には送らない。1 時間後が 25:00 を過ぎる（通知は 25 時まで）。 */
 const PHOTO_REMINDER_LAST_HOUR = 24;
 const PHOTO_REMINDER_TITLE = '今日の1枚も残す？📷';
-// 写真は投稿の締切（翌日 20:59）まで足せる（2026-11-17 に 28 時の期限をなくした）。
-const PHOTO_REMINDER_BODY = '明日の20:59まで写真を追加できるよ。';
+// 写真は 28:00（翌 4:00）まで足せる（11/17 に一度なくし、11/25 に戻した）。
+const PHOTO_REMINDER_BODY = '朝4:00まで写真を追加できるよ。';
 
 /**
  * Music Memory に投稿したが写真を付けていない人へ、投稿の 1 時間後に
@@ -495,7 +565,7 @@ async function pokeMuted(db, poke, cache = {}) {
 
 async function sendPokePush(db, toUid, pokes) {
   const { title, body } = pokeMessage(pokes);
-  await broadcastPush(db, [toUid], {
+  const res = await broadcastPush(db, [toUid], {
     title,
     body,
     data: {
@@ -503,6 +573,9 @@ async function sendPokePush(db, toUid, pokes) {
       click_action: 'FLUTTER_NOTIFICATION_CLICK',
     },
   });
+  // 「つつかれても届かない」の調査用（2026-12-01）。端末が 0 なら FCM トークンが無い。
+  console.log(`poke push to=${toUid} pokes=${pokes.length} ` +
+    `success=${res.success} failure=${res.failure}`);
 }
 
 exports.onPokeCreated = onDocumentCreated('pokes/{pokeId}', async (event) => {
@@ -514,10 +587,18 @@ exports.onPokeCreated = onDocumentCreated('pokes/{pokeId}', async (event) => {
   try {
     const cycle = await currentCycle(db);
     // 古いサイクルの札・25 時以降・投稿済みは送らない。
-    if (!cycle || poke.cycleKey !== cycle.key || pokeQuietNow(cycle) ||
-        await pokeMuted(db, poke) ||
-        await postedInCycle(db, poke.toUid, cycle.start, poke.groupId)) {
-      await pokeRef.update({ notified: true, skipped: true });
+    // 理由はログと札（skipReason）に残す（「届かない」の調査用、2026-12-01）。
+    let skipReason = null;
+    if (!cycle) skipReason = 'no_cycle';
+    else if (poke.cycleKey !== cycle.key) skipReason = 'old_cycle';
+    else if (pokeQuietNow(cycle)) skipReason = 'quiet_hours';
+    else if (await pokeMuted(db, poke)) skipReason = 'muted';
+    else if (await postedInCycle(db, poke.toUid, cycle.start, poke.groupId)) {
+      skipReason = 'already_posted';
+    }
+    if (skipReason) {
+      console.log(`poke skipped to=${poke.toUid} reason=${skipReason}`);
+      await pokeRef.update({ notified: true, skipped: true, skipReason });
       return;
     }
 
@@ -533,7 +614,10 @@ exports.onPokeCreated = onDocumentCreated('pokes/{pokeId}', async (event) => {
       });
       return true;
     });
-    if (!first) return;
+    if (!first) {
+      console.log(`poke deferred to digest to=${poke.toUid}`);
+      return;
+    }
 
     await pokeRef.update({ notified: true });
     await sendPokePush(db, poke.toUid, [poke]);
@@ -3845,11 +3929,13 @@ function liveActivityContentState(phase, deadline) {
  *
  * @param {Array<{uid: string, token: string}>} targets 送信先。呼び出し元が
  *   既に読み込み済みの users ドキュメントから組み立てて渡す（再読込しない）。
+ * @param {Map<string, {title: string, body: string}>} messageByUid 人ごとの
+ *   通知の文言（[mmNotifFor]）。alert に載せる。
  * @returns {{sent: number, failed: number, deliveredTo: Set<string>}}
  *   deliveredTo は APNs に受理された uid。呼び出し元はこの人たちへの
  *   FCM 通知を省いて二重通知を防ぐ。
  */
-async function startLiveActivitiesForCycle(db, targets, cycleStart) {
+async function startLiveActivitiesForCycle(db, targets, cycleStart, messageByUid) {
   const deliveredTo = new Set();
   if (!apns.isConfigured()) {
     console.log('liveActivity: APNs 未設定のため push-to-start をスキップ');
@@ -3874,7 +3960,7 @@ async function startLiveActivitiesForCycle(db, targets, cycleStart) {
           staleEpoch,
           // alert が無いと iOS が Live Activity を起動しない。
           // これが当日の通知そのものになるので、FCM と同じ文言にする。
-          alert: { title: MM_NOTIF_TITLE, body: MM_NOTIF_BODY },
+          alert: messageByUid.get(uid),
         });
         if (res.ok) {
           sent++;

@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../models/post_model.dart';
+import '../services/music_memory_cycle_service.dart';
 import '../services/post_service.dart';
 import '../constants/profile_fonts.dart';
 import '../widgets/variable_blur.dart';
@@ -74,8 +75,7 @@ class MusicMemoryMonthScreen extends StatefulWidget {
   }
 
   @override
-  State<MusicMemoryMonthScreen> createState() =>
-      MusicMemoryMonthScreenState();
+  State<MusicMemoryMonthScreen> createState() => MusicMemoryMonthScreenState();
 }
 
 class MusicMemoryMonthScreenState extends State<MusicMemoryMonthScreen> {
@@ -112,13 +112,11 @@ class MusicMemoryMonthScreenState extends State<MusicMemoryMonthScreen> {
     final days = <DateTime>{};
     for (final posts in _postsByMonth.values) {
       for (final p in posts) {
-        final d = p.createdAt;
-        days.add(DateTime(d.year, d.month, d.day));
+        days.add(p.fifteenDay);
       }
     }
     var streak = 0;
-    var cursor = DateTime.now();
-    cursor = DateTime(cursor.year, cursor.month, cursor.day);
+    var cursor = MusicMemoryCycleService.fifteenDayOf(DateTime.now());
     while (days.contains(cursor)) {
       streak++;
       cursor = cursor.subtract(const Duration(days: 1));
@@ -233,8 +231,9 @@ class MusicMemoryMonthScreenState extends State<MusicMemoryMonthScreen> {
     });
   }
 
+  /// 月も 15s Day で決める（12/1 の昼の投稿は 11/30 ＝ 11 月）。
   String _monthKeyOf(PostModel p) =>
-      '${p.createdAt.year}-${p.createdAt.month.toString().padLeft(2, '0')}';
+      '${p.fifteenDay.year}-${p.fifteenDay.month.toString().padLeft(2, '0')}';
 
   /// [chunk] 番目（0 が最新）の 3 ヶ月ぶんを取る。
   Future<List<PostModel>> _fetchChunk(int chunk) {
@@ -330,14 +329,14 @@ class MusicMemoryMonthScreenState extends State<MusicMemoryMonthScreen> {
     final repByDay = <String, PostModel>{};
     // Vibe 投稿も含めた全投稿を対象にする（過去 Vibe を投稿カードとして表示）。
     for (final p in _allLoadedPosts()) {
-      final key = '${p.createdAt.year}-${p.createdAt.month}-${p.createdAt.day}';
+      final key = p.fifteenDay.toIso8601String();
       final ex = repByDay[key];
       if (ex == null || p.createdAt.isAfter(ex.createdAt)) repByDay[key] = p;
     }
     final days = repByDay.values.toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt)); // 新しい→古い
     if (days.isEmpty) days.add(post);
-    final idx = days.indexWhere((p) => sameDay(p.createdAt, post.createdAt));
+    final idx = days.indexWhere((p) => sameDay(p.fifteenDay, post.fifteenDay));
 
     // 詳細画面でも端まで来たら 3ヶ月前を追加ロードできるよう、遅延ロードの
     // 骨格（月一覧・ロード済みチャンク数・userId）を渡す。
@@ -407,7 +406,8 @@ class MusicMemoryMonthScreenState extends State<MusicMemoryMonthScreen> {
         SizedBox(height: widget.embedded ? 100 : 40),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 56),
-          child: _WeeklyRecapEntry(recap: recap, onTap: () => _openWeeklyRecap(recap)),
+          child: _WeeklyRecapEntry(
+              recap: recap, onTap: () => _openWeeklyRecap(recap)),
         ),
         const SizedBox(height: 12),
       ] else
@@ -415,7 +415,7 @@ class MusicMemoryMonthScreenState extends State<MusicMemoryMonthScreen> {
       // 記録カード(Figma: (83, 1214), 236×47) — 中央 83px マージン
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 83),
-        child: _RecordCard(
+        child: MusicMemoryRecordCard(
           musicCount: _totalCount,
           streak: _streak,
         ),
@@ -424,7 +424,7 @@ class MusicMemoryMonthScreenState extends State<MusicMemoryMonthScreen> {
       for (int i = 0; i < loadedCount; i++) ...[
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: _MonthBlock(
+          child: MusicMemoryMonthBlock(
             monthKey: _monthsNewToOld[i],
             posts: _postsByMonth[_monthsNewToOld[i]] ?? const [],
             onPostTap: _openPost,
@@ -567,15 +567,26 @@ class _Header extends StatelessWidget {
 /// - コンテナ: border #272627 1px / radius 19 / 上下で 2 色分割
 /// - 上部ヘッダ 44 高 / bg #131315: "n月" 18px SF Pro Rounded Bold @ (17, 12)
 /// - 下部ドットエリア (bg #0B0B0B): 高さ = ドット行数×48 - 36 + 62(上下 31px)
-class _MonthBlock extends StatelessWidget {
+///
+/// [onDayTap] を渡すと 1 日に最大 4 枚のジャケットを並べ、タップでその日の
+/// 投稿をまとめて返す（グループの Music Memory 用、Figma 6788:12922）。
+class MusicMemoryMonthBlock extends StatelessWidget {
   final String monthKey; // "YYYY-MM"
   final List<PostModel> posts;
   final ValueChanged<PostModel>? onPostTap;
+  final ValueChanged<List<PostModel>>? onDayTap;
 
-  const _MonthBlock({
+  /// この人数以上が投稿した日のマスにピンクの枠を付ける（グループ全員が
+  /// 投稿した日。Figma 6784:12854）。null なら付けない。
+  final int? fullHouseCount;
+
+  const MusicMemoryMonthBlock({
+    super.key,
     required this.monthKey,
     required this.posts,
     this.onPostTap,
+    this.onDayTap,
+    this.fullHouseCount,
   });
 
   int get _year => int.parse(monthKey.split('-').first);
@@ -588,9 +599,9 @@ class _MonthBlock extends StatelessWidget {
     final daysInMonth = DateTime(_year, _month + 1, 0).day;
     // Sunday=0 起点。DateTime.weekday は Mon=1..Sun=7 → %7 で Sun=0..Sat=6
     final firstDayCol = firstDay.weekday % 7;
-    final byDay = <int, PostModel>{};
+    final byDay = <int, List<PostModel>>{};
     for (final p in posts) {
-      byDay.putIfAbsent(p.createdAt.day, () => p);
+      (byDay[p.fifteenDay.day] ??= []).add(p);
     }
 
     // 行数: 月初の曜日オフセット + 日数 を 7 で割り上げ
@@ -644,6 +655,8 @@ class _MonthBlock extends StatelessWidget {
               daysInMonth: daysInMonth,
               byDay: byDay,
               onPostTap: onPostTap,
+              onDayTap: onDayTap,
+              fullHouseCount: fullHouseCount,
             ),
           ),
         ],
@@ -659,14 +672,18 @@ class _MonthBlock extends StatelessWidget {
 class _MonthDotGrid extends StatelessWidget {
   final int firstDayCol;
   final int daysInMonth;
-  final Map<int, PostModel> byDay;
+  final Map<int, List<PostModel>> byDay;
   final ValueChanged<PostModel>? onPostTap;
+  final ValueChanged<List<PostModel>>? onDayTap;
+  final int? fullHouseCount;
 
   const _MonthDotGrid({
     required this.firstDayCol,
     required this.daysInMonth,
     required this.byDay,
     this.onPostTap,
+    this.onDayTap,
+    this.fullHouseCount,
   });
 
   @override
@@ -715,22 +732,37 @@ class _MonthDotGrid extends StatelessWidget {
               top: gridTop + row * cellSize + (dotSize - artSize) / 2,
               width: artSize,
               height: artSize,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onPostTap == null
-                    ? null
-                    : () => onPostTap!(entry.value),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: entry.value.track.albumImageUrl.isNotEmpty
-                      ? CachedNetworkImage(
-                          imageUrl: entry.value.track.albumImageUrl,
-                          fit: BoxFit.cover,
-                          errorWidget: (_, __, ___) => _placeholder(),
-                        )
-                      : _placeholder(),
-                ),
-              ),
+              child: onDayTap != null
+                  ? GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onDayTap!(entry.value),
+                      child: _JacketMosaic(
+                        urls: [
+                          for (final p in entry.value.take(4))
+                            p.track.albumImageUrl,
+                        ],
+                        size: artSize,
+                        fullHouse: fullHouseCount != null &&
+                            {for (final p in entry.value) p.userId}.length >=
+                                fullHouseCount!,
+                      ),
+                    )
+                  : GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onPostTap == null
+                          ? null
+                          : () => onPostTap!(entry.value.first),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: entry.value.first.track.albumImageUrl.isNotEmpty
+                            ? CachedNetworkImage(
+                                imageUrl: entry.value.first.track.albumImageUrl,
+                                fit: BoxFit.cover,
+                                errorWidget: (_, __, ___) => _placeholder(),
+                              )
+                            : _placeholder(),
+                      ),
+                    ),
             );
           }(),
       ],
@@ -744,13 +776,83 @@ class _MonthDotGrid extends StatelessWidget {
       );
 }
 
+/// 1 日ぶんのジャケット（最大 4 枚）を 1 マスにまとめる（Figma 6788:12923）。
+///
+/// - 1 枚: そのまま
+/// - 2 枚: 左右に半分ずつ（左は 1 枚目の右半分、右は 2 枚目の左半分）
+/// - 3 枚: 上の左右に 1・2 枚目の下側の角、下半分に 3 枚目の上半分
+/// - 4 枚: 2×2 に縮めて並べる
+class _JacketMosaic extends StatelessWidget {
+  final List<String> urls;
+  final double size;
+
+  /// グループ全員が投稿した日。1.5 の #F0BBDB の枠を付ける。
+  final bool fullHouse;
+
+  const _JacketMosaic(
+      {required this.urls, required this.size, this.fullHouse = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final h = size / 2;
+    Widget art(String url, double side) => SizedBox(
+          width: side,
+          height: side,
+          child: url.isEmpty
+              ? const ColoredBox(color: Color(0xFF3A3A3A))
+              : CachedNetworkImage(
+                  imageUrl: url,
+                  fit: BoxFit.cover,
+                  errorWidget: (_, __, ___) =>
+                      const ColoredBox(color: Color(0xFF3A3A3A)),
+                ),
+        );
+    Widget at(double left, double top, String url, double side) =>
+        Positioned(left: left, top: top, child: art(url, side));
+
+    final children = switch (urls.length) {
+      1 => [at(0, 0, urls[0], size)],
+      2 => [at(-h, 0, urls[0], size), at(h, 0, urls[1], size)],
+      3 => [
+          at(-h, -h, urls[0], size),
+          at(h, -h, urls[1], size),
+          at(0, h, urls[2], size),
+        ],
+      _ => [
+          at(0, 0, urls[0], h),
+          at(h, 0, urls[1], h),
+          at(0, h, urls[2], h),
+          at(h, h, urls[3], h),
+        ],
+    };
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(9),
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Container(
+          color: Colors.white,
+          foregroundDecoration: fullHouse
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: const Color(0xFFF0BBDB), width: 1.5),
+                )
+              : null,
+          child: Stack(clipBehavior: Clip.hardEdge, children: children),
+        ),
+      ),
+    );
+  }
+}
+
 /// 記録カード(Figma 4773:10253) — 236×47。
 /// 中身は プロフィール画面と同じ「💜 n Music | 🔥 nd 連続」。
-class _RecordCard extends StatelessWidget {
+class MusicMemoryRecordCard extends StatelessWidget {
   final int musicCount;
   final int streak;
 
-  const _RecordCard({required this.musicCount, required this.streak});
+  const MusicMemoryRecordCard(
+      {super.key, required this.musicCount, required this.streak});
 
   @override
   Widget build(BuildContext context) {
@@ -863,7 +965,8 @@ class _WeeklyRecapEntry extends StatelessWidget {
                         height: artSize,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: const Color(0xFF09090A), width: 1.5),
+                          border: Border.all(
+                              color: const Color(0xFF09090A), width: 1.5),
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(5),
@@ -906,7 +1009,8 @@ class _WeeklyRecapEntry extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(CupertinoIcons.chevron_right, color: Color(0xFF5C5656), size: 16),
+            const Icon(CupertinoIcons.chevron_right,
+                color: Color(0xFF5C5656), size: 16),
           ],
         ),
       ),
